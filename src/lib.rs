@@ -4,5 +4,7 @@
 //! pe -> signature -> cert -> checks -> score -> report, with `analyze()` wiring them.
 
 pub mod cert;
+pub mod checks;
 pub mod pe;
+pub mod score;
 pub mod signature;
