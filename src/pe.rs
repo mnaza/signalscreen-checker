@@ -8,19 +8,22 @@ use object::read::pe::PeFile64;
 /// carries no embedded Authenticode signature. Errors only if the bytes are not a PE.
 pub fn extract(data: &[u8]) -> Result<Option<SignatureInfo>> {
     let pe = PeFile64::parse(data).map_err(|e| anyhow::anyhow!("not a PE: {e}"))?;
-    let Some(iter) = AttributeCertificateIterator::new(&pe)
+    let Some(mut iter) = AttributeCertificateIterator::new(&pe)
         .map_err(|e| anyhow::anyhow!("cert table: {e:?}"))?
     else {
         return Ok(None);
     };
-    for cert in iter {
-        let cert = cert.map_err(|e| anyhow::anyhow!("attribute certificate: {e:?}"))?;
-        let sig = cert
-            .get_authenticode_signature()
-            .map_err(|e| anyhow::anyhow!("authenticode signature: {e:?}"))?;
-        return Ok(Some(signature::from_authenticode(&sig)));
+    // The signer's signature is the first attribute certificate (if any).
+    match iter.next() {
+        Some(cert) => {
+            let cert = cert.map_err(|e| anyhow::anyhow!("attribute certificate: {e:?}"))?;
+            let sig = cert
+                .get_authenticode_signature()
+                .map_err(|e| anyhow::anyhow!("authenticode signature: {e:?}"))?;
+            Ok(Some(signature::from_authenticode(&sig)))
+        }
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 #[cfg(test)]

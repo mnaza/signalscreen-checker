@@ -21,7 +21,7 @@ pub fn from_authenticode(sig: &AuthenticodeSignature) -> SignatureInfo {
     let si = sig.signer_info();
     let digest_algo_oid = si.digest_alg.oid.to_string();
 
-    let has_timestamp = si.unsigned_attrs.as_ref().map_or(false, |attrs| {
+    let has_timestamp = si.unsigned_attrs.as_ref().is_some_and(|attrs| {
         attrs.iter().any(|a| {
             let oid = a.oid.to_string();
             oid == OID_MS_TIMESTAMP || oid == OID_COUNTERSIGNATURE

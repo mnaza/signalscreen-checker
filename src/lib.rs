@@ -39,7 +39,7 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                 .as_ref()
                 .map(cert::from_certificate)
                 .transpose()?;
-            let self_signed = ci.as_ref().map_or(false, |c| c.self_signed);
+            let self_signed = ci.as_ref().is_some_and(|c| c.self_signed);
             let not_after_unix = ci.as_ref().map_or(0, |c| c.not_after_unix);
             // v1: "valid" = the signature parsed and a signer was found. Full image-hash
             // equality verification is the noted post-v1 follow-up (see plan).

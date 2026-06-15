@@ -23,7 +23,7 @@ pub fn from_certificate(cert: &Certificate) -> Result<CertInfo> {
     let subject_o = extract_rdn(&subject, "O");
     let self_signed = tbs.subject == tbs.issuer;
     let not_after_unix = tbs.validity.not_after.to_unix_duration().as_secs() as i64;
-    let ev_hint = tbs.extensions.as_ref().map_or(false, |exts| {
+    let ev_hint = tbs.extensions.as_ref().is_some_and(|exts| {
         exts.iter().any(|e| {
             e.extn_id.to_string() == OID_CERT_POLICIES
                 && contains_subslice(e.extn_value.as_bytes(), EV_OID_BODY)
