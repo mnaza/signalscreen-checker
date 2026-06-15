@@ -1,0 +1,26 @@
+[package]
+name = "signalscreen-checker"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "signalscreen_checker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "signalscreen-check"
+path = "src/main.rs"
+
+[dependencies]
+authenticode = { version = "0.4", features = ["object"] }
+object = "0.36"
+cms = "0.2"
+x509-cert = "0.2"
+der = "0.7"
+const-oid = "0.9"
+sha2 = "0.10"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
