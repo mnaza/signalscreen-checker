@@ -1,10 +1,92 @@
 //! SignalScreen signing-hygiene checker engine.
 //!
-//! Modules are added task-by-task as the pipeline is built:
-//! pe -> signature -> cert -> checks -> score -> report, with `analyze()` wiring them.
+//! Pipeline: pe -> signature -> cert -> checks -> score -> report, wired by `analyze()`.
 
 pub mod cert;
 pub mod checks;
 pub mod pe;
+pub mod report;
 pub mod score;
 pub mod signature;
+
+use anyhow::Result;
+use checks::Facts;
+use report::{CertSummary, FileInfo, Report, SigSummary};
+use sha2::{Digest, Sha256};
+
+/// Analyze PE bytes and produce a hygiene report. `now_unix` is injected for
+/// deterministic expiry checks (tests pass a fixed value; the CLI passes real time).
+pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
+    let sha256 = hex::encode(Sha256::digest(data));
+
+    let (facts, signature, certificate) = match pe::extract(data)? {
+        None => (
+            Facts {
+                signed: false,
+                signature_valid: false,
+                digest_algo_oid: String::new(),
+                has_timestamp: false,
+                self_signed: false,
+                not_after_unix: 0,
+                now_unix,
+            },
+            SigSummary { present: false, valid: false, digest_algo: "none".into(), timestamp_present: false },
+            None,
+        ),
+        Some(si) => {
+            let ci = si
+                .leaf_cert
+                .as_ref()
+                .map(cert::from_certificate)
+                .transpose()?;
+            let self_signed = ci.as_ref().map_or(false, |c| c.self_signed);
+            let not_after_unix = ci.as_ref().map_or(0, |c| c.not_after_unix);
+            // v1: "valid" = the signature parsed and a signer was found. Full image-hash
+            // equality verification is the noted post-v1 follow-up (see plan).
+            let valid = si.leaf_cert.is_some();
+            (
+                Facts {
+                    signed: true,
+                    signature_valid: valid,
+                    digest_algo_oid: si.digest_algo_oid.clone(),
+                    has_timestamp: si.has_timestamp,
+                    self_signed,
+                    not_after_unix,
+                    now_unix,
+                },
+                SigSummary {
+                    present: true,
+                    valid,
+                    digest_algo: oid_name(&si.digest_algo_oid),
+                    timestamp_present: si.has_timestamp,
+                },
+                ci.map(|c| CertSummary {
+                    subject_o: c.subject_o,
+                    issuer: c.issuer,
+                    not_after_unix: c.not_after_unix,
+                    ev_hint: c.ev_hint,
+                    self_signed: c.self_signed,
+                }),
+            )
+        }
+    };
+
+    let results = checks::run(&facts);
+    let sc = score::score(&results);
+    Ok(Report {
+        grade: score::grade(sc),
+        score: sc,
+        file: FileInfo { name: name.into(), sha256 },
+        signature,
+        certificate,
+        checks: results,
+    })
+}
+
+fn oid_name(oid: &str) -> String {
+    match oid {
+        "2.16.840.1.101.3.4.2.1" => "SHA-256".into(),
+        "1.3.14.3.2.26" => "SHA-1".into(),
+        other => other.into(),
+    }
+}
