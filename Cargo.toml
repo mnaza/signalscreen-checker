@@ -2,6 +2,13 @@
 name = "signalscreen-checker"
 version = "0.1.0"
 edition = "2021"
+description = "Windows code-signing hygiene checker: parses a PE file's Authenticode signature and grades it A-F. Pure Rust, no Windows dependency."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mnaza/signalscreen-checker"
+homepage = "https://signalscreen.dev"
+readme = "README.md"
+keywords = ["authenticode", "codesigning", "pe", "windows", "security"]
+categories = ["command-line-utilities", "cryptography", "parser-implementations"]
 
 [lib]
 name = "signalscreen_checker"
