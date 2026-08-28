@@ -7,6 +7,18 @@ printf 'int main(void){return 0;}\n' > /tmp/h.c
 x86_64-w64-mingw32-gcc /tmp/h.c -o fixtures/unsigned.exe
 ```
 
+## unsigned-pe32.exe
+Tiny unsigned **32-bit** PE (optional-header magic `0x10b`). Exists to pin PE32 support:
+the parser handled only `PeFile64` until 2026-08-28, so a 32-bit binary was rejected with
+"not a PE" — the confusing answer for anyone shipping a 32-bit installer.
+```bash
+printf 'int main(void){return 0;}\n' > /tmp/h32.c
+i686-w64-mingw32-gcc /tmp/h32.c -o fixtures/unsigned-pe32.exe
+```
+⚠️ **Still missing: a SIGNED 32-bit fixture.** The signature path is width-independent in
+principle (the attribute certificate table is located identically), but that is reasoning,
+not a test. To close it, sign this file in the project VM exactly as below.
+
 ## selfsigned-sha256.exe
 Self-signed, SHA-256, NO timestamp — exercises signature-present + self-signed (−40) + no-timestamp (−40).
 Properties (verified): digest SHA-256 (`2.16.840.1.101.3.4.2.1`), `O=SignalScreen Test`, subject == issuer, not expired.

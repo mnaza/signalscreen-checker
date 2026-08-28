@@ -22,7 +22,10 @@ Two further limits, so nothing here is oversold:
 - **`signature.valid` means "the signature parsed and a signer certificate was found"**,
   not that the image hash was recomputed and compared. Full image-hash verification is
   not implemented.
-- **PE32+ (64-bit) only.** A 32-bit PE currently fails with `not a PE`.
+- **Both PE32 and PE32+ are parsed**, but only the 64-bit path has a *signed* fixture.
+  The signature lives in the attribute certificate table, which is located the same way
+  for both widths, so the 32-bit signed path is expected to work and is not yet proven
+  by a test.
 
 ## Install
 
@@ -101,9 +104,9 @@ against real signed binaries.
 cargo test
 ```
 
-13 tests. Fixtures are self-contained: `unsigned.exe` is a compiled do-nothing PE,
-`selfsigned-sha256.exe` is that binary signed with a throwaway test CA. No third-party
-binary is committed.
+15 tests. Fixtures are self-contained: `unsigned.exe` and `unsigned-pe32.exe` are
+compiled do-nothing PEs (64- and 32-bit), and `selfsigned-sha256.exe` is the 64-bit one
+signed with a throwaway test CA. No third-party binary is committed.
 
 ## Licence
 
