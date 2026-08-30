@@ -13,7 +13,9 @@ fn main() {
         Some(iter) => {
             for cert in iter {
                 let cert = cert.expect("attribute certificate");
-                let sig = cert.get_authenticode_signature().expect("authenticode signature");
+                let sig = cert
+                    .get_authenticode_signature()
+                    .expect("authenticode signature");
                 let si = sig.signer_info();
                 println!("digest_alg.oid    = {}", si.digest_alg.oid);
                 match si.unsigned_attrs.as_ref() {
@@ -39,7 +41,10 @@ fn main() {
                     Some(c) => {
                         println!("LEAF subject      = {}", c.tbs_certificate.subject);
                         println!("LEAF issuer       = {}", c.tbs_certificate.issuer);
-                        println!("LEAF not_after    = {}", c.tbs_certificate.validity.not_after);
+                        println!(
+                            "LEAF not_after    = {}",
+                            c.tbs_certificate.validity.not_after
+                        );
                     }
                     None => println!("LEAF              = not found by sid"),
                 }

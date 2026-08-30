@@ -39,5 +39,9 @@ pub fn from_authenticode(sig: &AuthenticodeSignature) -> SignatureInfo {
         SignerIdentifier::SubjectKeyIdentifier(_) => None,
     };
 
-    SignatureInfo { digest_algo_oid, has_timestamp, leaf_cert }
+    SignatureInfo {
+        digest_algo_oid,
+        has_timestamp,
+        leaf_cert,
+    }
 }

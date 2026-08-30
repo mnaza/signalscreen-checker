@@ -1,8 +1,8 @@
 # authenticode 0.4.3 — the API this crate depends on
 
-Verified against a real signed installer and against the unsigned fixture in `fixtures/`.
-Written down because this corner of the crate is thinly documented and easy to get
-subtly wrong — see the `SignerInfo.sid` note in the README.
+Verified against a real signed installer and the unsigned fixture in `fixtures/`.
+This corner of the crate is thinly documented and easy to get subtly wrong. See the
+`SignerInfo.sid` note in the README.
 
 ## Parsing flow
 ```rust

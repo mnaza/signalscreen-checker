@@ -7,11 +7,7 @@ use object::read::pe::{PeFile32, PeFile64};
 /// Parse PE bytes and return the signer's `SignatureInfo`, or `None` if the file
 /// carries no embedded Authenticode signature. Errors only if the bytes are not a PE.
 pub fn extract(data: &[u8]) -> Result<Option<SignatureInfo>> {
-    // PE32+ and PE32 differ in the optional header, and the two `object` readers are
-    // distinct types — but `authenticode` takes a trait object, so parsing is the only
-    // place the width matters. Try 64-bit, fall back to 32-bit; a file that is neither
-    // is genuinely not a PE. Handling only PeFile64 used to tell anyone with a 32-bit
-    // installer that their executable was not an executable.
+    // `AttributeCertificateIterator` takes `&dyn PeTrait`, so width only matters here.
     let pe: Box<dyn PeTrait + '_> = match PeFile64::parse(data) {
         Ok(pe) => Box::new(pe),
         Err(e) => match PeFile32::parse(data) {
@@ -49,16 +45,14 @@ mod tests {
 
     #[test]
     fn pe32_is_parsed_not_rejected() {
-        // A 32-bit PE is a PE. Before PE32 support this returned Err("not a PE"),
-        // which told a user with a real signed 32-bit installer that their file
-        // was not an executable.
+        // PE32 must parse, not error out as "not a PE".
         let data = std::fs::read("fixtures/unsigned-pe32.exe").unwrap();
         assert!(extract(&data).unwrap().is_none());
     }
 
     #[test]
     fn garbage_is_still_rejected() {
-        // The PE32 fallback must not turn "not a PE" into a silent None.
+        // The fallback must not swallow genuine non-PE input.
         assert!(extract(b"not an executable at all").is_err());
     }
 

@@ -29,7 +29,13 @@ pub fn from_certificate(cert: &Certificate) -> Result<CertInfo> {
                 && contains_subslice(e.extn_value.as_bytes(), EV_OID_BODY)
         })
     });
-    Ok(CertInfo { subject_o, issuer, not_after_unix, self_signed, ev_hint })
+    Ok(CertInfo {
+        subject_o,
+        issuer,
+        not_after_unix,
+        self_signed,
+        ev_hint,
+    })
 }
 
 /// Pull a single RDN value (e.g. "O") out of an RFC 4514 distinguished name.
@@ -50,7 +56,10 @@ mod tests {
 
     #[test]
     fn extract_rdn_works() {
-        assert_eq!(extract_rdn("O=Acme Corp,CN=Foo", "O"), Some("Acme Corp".to_string()));
+        assert_eq!(
+            extract_rdn("O=Acme Corp,CN=Foo", "O"),
+            Some("Acme Corp".to_string())
+        );
         assert_eq!(extract_rdn("CN=Foo,C=US", "O"), None);
     }
 

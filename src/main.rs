@@ -2,7 +2,10 @@ use clap::Parser;
 use signalscreen_checker::analyze;
 
 #[derive(Parser)]
-#[command(name = "signalscreen-check", about = "Windows code-signing hygiene checker")]
+#[command(
+    name = "signalscreen-check",
+    about = "Windows code-signing hygiene checker"
+)]
 struct Args {
     /// Path to the PE file (.exe/.dll) to analyze
     file: String,
@@ -18,6 +21,13 @@ fn main() -> anyhow::Result<()> {
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs() as i64;
     let report = analyze(&args.file, &data, now)?;
-    println!("{}", if args.json { report.to_json() } else { report.to_human() });
+    println!(
+        "{}",
+        if args.json {
+            report.to_json()
+        } else {
+            report.to_human()
+        }
+    );
     Ok(())
 }

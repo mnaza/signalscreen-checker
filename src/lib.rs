@@ -30,7 +30,12 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                 not_after_unix: 0,
                 now_unix,
             },
-            SigSummary { present: false, valid: false, digest_algo: "none".into(), timestamp_present: false },
+            SigSummary {
+                present: false,
+                valid: false,
+                digest_algo: "none".into(),
+                timestamp_present: false,
+            },
             None,
         ),
         Some(si) => {
@@ -76,7 +81,10 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
     Ok(Report {
         grade: score::grade(sc),
         score: sc,
-        file: FileInfo { name: name.into(), sha256 },
+        file: FileInfo {
+            name: name.into(),
+            sha256,
+        },
         signature,
         certificate,
         checks: results,

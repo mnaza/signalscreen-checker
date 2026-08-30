@@ -30,38 +30,78 @@ pub struct Facts {
 const OID_SHA1: &str = "1.3.14.3.2.26";
 
 pub fn run(f: &Facts) -> Vec<CheckResult> {
-    let r = |id: &str, s: Status, d: &str| CheckResult { id: id.into(), status: s, detail: d.into() };
+    let r = |id: &str, s: Status, d: &str| CheckResult {
+        id: id.into(),
+        status: s,
+        detail: d.into(),
+    };
     let mut out = Vec::new();
 
     if !f.signed {
-        out.push(r("signature", Status::Fail, "No Authenticode signature present."));
+        out.push(r(
+            "signature",
+            Status::Fail,
+            "No Authenticode signature present.",
+        ));
         return out; // nothing else is meaningful on an unsigned file
     }
     out.push(if f.signature_valid {
-        r("signature", Status::Pass, "Authenticode signature is present and well-formed.")
+        r(
+            "signature",
+            Status::Pass,
+            "Authenticode signature is present and well-formed.",
+        )
     } else {
-        r("signature", Status::Fail, "Signature present but does not verify against the file.")
+        r(
+            "signature",
+            Status::Fail,
+            "Signature present but does not verify against the file.",
+        )
     });
     out.push(if f.has_timestamp {
         r("timestamp", Status::Pass, "RFC-3161 timestamp present.")
     } else {
-        r("timestamp", Status::Fail, "No RFC-3161 timestamp; the signature stops validating once the certificate expires.")
+        r(
+            "timestamp",
+            Status::Fail,
+            "No RFC-3161 timestamp; the signature stops validating once the certificate expires.",
+        )
     });
     out.push(if f.digest_algo_oid == OID_SHA1 {
-        r("digest", Status::Fail, "SHA-1 digest is deprecated and distrusted; re-sign with SHA-256.")
+        r(
+            "digest",
+            Status::Fail,
+            "SHA-1 digest is deprecated and distrusted; re-sign with SHA-256.",
+        )
     } else {
         r("digest", Status::Pass, "Modern digest algorithm.")
     });
     if f.self_signed {
-        out.push(r("chain", Status::Fail, "Certificate is self-signed (no issuing CA); it has no reputation."));
+        out.push(r(
+            "chain",
+            Status::Fail,
+            "Certificate is self-signed (no issuing CA); it has no reputation.",
+        ));
     }
     let days_left = (f.not_after_unix - f.now_unix) / 86_400;
     if days_left < 0 {
-        out.push(r("expiry", Status::Fail, "Signing certificate has expired."));
+        out.push(r(
+            "expiry",
+            Status::Fail,
+            "Signing certificate has expired.",
+        ));
     } else if days_left < 30 {
-        out.push(r("expiry", Status::Warn, "Signing certificate expires within 30 days."));
+        out.push(r(
+            "expiry",
+            Status::Warn,
+            "Signing certificate expires within 30 days.",
+        ));
     } else {
-        out.push(r("expiry", Status::Pass, "Certificate validity is healthy."));
+        out.push(r(
+            "expiry",
+            Status::Pass,
+            "Certificate validity is healthy.",
+        ));
     }
     out
 }
@@ -112,6 +152,8 @@ mod tests {
     fn self_signed_adds_chain_fail() {
         let mut f = base();
         f.self_signed = true;
-        assert!(run(&f).iter().any(|c| c.id == "chain" && c.status == Status::Fail));
+        assert!(run(&f)
+            .iter()
+            .any(|c| c.id == "chain" && c.status == Status::Fail));
     }
 }

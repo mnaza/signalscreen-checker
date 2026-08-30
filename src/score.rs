@@ -35,7 +35,11 @@ mod tests {
     use crate::checks::{CheckResult, Status};
 
     fn c(id: &str, s: Status) -> CheckResult {
-        CheckResult { id: id.into(), status: s, detail: String::new() }
+        CheckResult {
+            id: id.into(),
+            status: s,
+            detail: String::new(),
+        }
     }
 
     #[test]
