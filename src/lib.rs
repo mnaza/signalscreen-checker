@@ -8,10 +8,11 @@ pub mod pe;
 pub mod report;
 pub mod score;
 pub mod signature;
+pub mod timestamp;
 
 use anyhow::Result;
 use checks::Facts;
-use report::{CertSummary, FileInfo, Report, SigSummary};
+use report::{CertSummary, FileInfo, Report, SigSummary, TimestampSummary};
 use sha2::{Digest, Sha256};
 
 /// Analyze PE bytes and produce a hygiene report. `now_unix` is injected for
@@ -35,6 +36,7 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                 valid: false,
                 digest_algo: "none".into(),
                 timestamp_present: false,
+                timestamp: None,
             },
             None,
         ),
@@ -64,6 +66,16 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                     valid,
                     digest_algo: oid_name(&si.digest_algo_oid),
                     timestamp_present: si.has_timestamp,
+                    timestamp: si.timestamp.as_ref().map(|t| TimestampSummary {
+                        signed_at_unix: t.signed_at_unix,
+                        authority: t.authority.clone(),
+                        kind: match t.kind {
+                            crate::timestamp::TimestampKind::Rfc3161 => "rfc3161",
+                            crate::timestamp::TimestampKind::Countersignature => {
+                                "countersignature"
+                            }
+                        },
+                    }),
                 },
                 ci.map(|c| CertSummary {
                     subject_o: c.subject_o,

@@ -37,3 +37,16 @@ trusted — irrelevant; the embedded signature is present and parses correctly.)
 
 Note: the Task-1 API spike was validated against a real signed installer
 (`~/Downloads/ce-cli-2024.3.26-win64.exe`) — not committed (large, third-party).
+
+## ts-rfc3161.der / ts-countersig.der
+The timestamp attribute lifted out of a real signed binary, so
+the parser is pinned against what signing tools emit rather than
+against something built to parse. A few KB each instead of the
+installers they came from.
+
+`ts-rfc3161.der` — Microsoft RFC 3161 token, `1.3.6.1.4.1.311.3.3.1`.
+genTime `20260218003552Z`, authority DigiCert.
+
+`ts-countersig.der` — PKCS#9 countersignature, `1.2.840.113549.1.9.6`.
+signingTime `240326121312Z` as a **UTCTime**, which is where the
+two-digit-year pivot matters.

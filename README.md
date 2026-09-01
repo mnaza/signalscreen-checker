@@ -7,6 +7,36 @@ Pure Rust, no Windows dependency. Runs on Linux, macOS and Windows.
 
 This is the engine behind the free checker at [signalscreen.dev](https://signalscreen.dev).
 
+## Timestamps: there are two dialects, not one
+
+A signature without a countersignature stops validating the day
+its certificate expires. So the checker asks whether one is
+there. It also reads it.
+
+Two formats are in the wild. The modern one is an RFC 3161 token
+in a Microsoft unsigned attribute. The older one is a PKCS#9
+countersignature carrying `signingTime`, as a UTCTime with a
+two-digit year.
+
+Signing tools pick one and never say which. Both appear on
+current, commercially signed binaries. **Handle only the modern
+form and you report "no timestamp" on a correctly timestamped
+file** — a false accusation, and worse than saying nothing.
+
+The report gives the date and the authority for either:
+
+```json
+"timestamp": {
+  "signed_at_unix": 1711455192,
+  "authority": "DigiCert, Inc.",
+  "kind": "countersignature"
+}
+```
+
+`timestamp_present` without `timestamp` means one is there and
+could not be read. That is deliberate. Collapsing the two would
+report a hardening failure where there is only a parsing one.
+
 ## What it does not do
 
 Saying this first, because the distinction is the whole point.

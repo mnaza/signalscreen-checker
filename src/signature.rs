@@ -1,4 +1,5 @@
 //! Extract owned facts from a parsed Authenticode signature.
+use crate::timestamp::{self, TimestampInfo};
 use authenticode::AuthenticodeSignature;
 use cms::signed_data::SignerIdentifier;
 use x509_cert::Certificate;
@@ -7,7 +8,15 @@ use x509_cert::Certificate;
 #[derive(Debug, Clone)]
 pub struct SignatureInfo {
     pub digest_algo_oid: String,
+    /// Whether a timestamp attribute is present. Deliberately OID
+    /// presence, not "the token parsed": grading depends on it, and
+    /// a malformed token would cost a file points for a defect in
+    /// this parser rather than one in the signature.
     pub has_timestamp: bool,
+    /// The parsed detail, when it parses. `None` alongside
+    /// `has_timestamp == true` means one is there and could not be
+    /// read. Report the fact without the date.
+    pub timestamp: Option<TimestampInfo>,
     /// The signer (leaf) certificate, selected by SignerInfo.sid — NOT by position
     /// in the chain bundle. `None` if it couldn't be matched (e.g. SubjectKeyId sid).
     pub leaf_cert: Option<Certificate>,
@@ -42,6 +51,7 @@ pub fn from_authenticode(sig: &AuthenticodeSignature) -> SignatureInfo {
     SignatureInfo {
         digest_algo_oid,
         has_timestamp,
+        timestamp: timestamp::from_unsigned_attrs(si.unsigned_attrs.as_ref()),
         leaf_cert,
     }
 }

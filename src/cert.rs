@@ -38,12 +38,33 @@ pub fn from_certificate(cert: &Certificate) -> Result<CertInfo> {
     })
 }
 
-/// Pull a single RDN value (e.g. "O") out of an RFC 4514 distinguished name.
-/// v1 limitation: does not unescape values containing literal commas.
-fn extract_rdn(dn: &str, key: &str) -> Option<String> {
+/// Pull a single RDN value (e.g. "O") out of an RFC 4514 name.
+///
+/// Values may carry escaped commas. `O=DigiCert\, Inc.` is one
+/// field, so splitting on every comma returns `DigiCert\` and
+/// drops the rest. That is a real issuer of a real timestamping
+/// certificate, so the naive version was wrong where it showed.
+pub(crate) fn extract_rdn(dn: &str, key: &str) -> Option<String> {
     let prefix = format!("{key}=");
-    dn.split(',')
-        .find_map(|p| p.trim().strip_prefix(&prefix).map(|v| v.to_string()))
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut chars = dn.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            ',' => fields.push(std::mem::take(&mut current)),
+            _ => current.push(c),
+        }
+    }
+    fields.push(current);
+    fields
+        .into_iter()
+        .find_map(|f| f.trim().strip_prefix(&prefix).map(|v| v.to_string()))
+        .filter(|v| !v.is_empty())
 }
 
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
@@ -53,6 +74,15 @@ fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escaped_commas_in_a_dn_do_not_split_the_field() {
+        // A real issuer. Splitting on every comma returned
+        // "DigiCert\\" and lost the rest.
+        let dn = r"C=US,O=DigiCert\, Inc.,CN=DigiCert Trusted G4 CA";
+        assert_eq!(extract_rdn(dn, "O").as_deref(), Some("DigiCert, Inc."));
+        assert_eq!(extract_rdn(dn, "C").as_deref(), Some("US"));
+    }
 
     #[test]
     fn extract_rdn_works() {

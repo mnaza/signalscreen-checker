@@ -24,6 +24,19 @@ pub struct SigSummary {
     pub valid: bool,
     pub digest_algo: String,
     pub timestamp_present: bool,
+    /// Present only when the token parsed. `timestamp_present`
+    /// without this means one is there and could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<TimestampSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TimestampSummary {
+    pub signed_at_unix: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authority: Option<String>,
+    /// `rfc3161` or `countersignature`.
+    pub kind: &'static str,
 }
 
 #[derive(Debug, Serialize)]
