@@ -7,6 +7,35 @@ Pure Rust, no Windows dependency. Runs on Linux, macOS and Windows.
 
 This is the engine behind the free checker at [signalscreen.dev](https://signalscreen.dev).
 
+[![crates.io](https://img.shields.io/crates/v/signalscreen-checker.svg)](https://crates.io/crates/signalscreen-checker)
+[![docs.rs](https://img.shields.io/docsrs/signalscreen-checker)](https://docs.rs/signalscreen-checker)
+[![downloads](https://img.shields.io/crates/d/signalscreen-checker.svg)](https://crates.io/crates/signalscreen-checker)
+[![licence: MIT OR Apache-2.0](https://img.shields.io/crates/l/signalscreen-checker.svg)](#licence)
+
+## Quick start
+
+```sh
+cargo install signalscreen-checker
+
+signalscreen-check yourapp.exe          # human-readable grade
+signalscreen-check yourapp.exe --json   # canonical JSON
+```
+
+```text
+$ signalscreen-check fixtures/selfsigned-sha256.exe
+Signing hygiene: F (20/100)
+  file: fixtures/selfsigned-sha256.exe
+  [Pass] signature: Authenticode signature is present and well-formed.
+  [Fail] timestamp: No RFC-3161 timestamp; the signature stops validating once the certificate expires.
+  [Pass] digest: Modern digest algorithm.
+  [Fail] chain: Certificate is self-signed (no issuing CA); it has no reputation.
+  [Pass] expiry: Certificate validity is healthy.
+```
+
+<!-- TODO(demo): record a real signed installer with `asciinema rec` (or termtosvg),
+     upload it, and drop the player link/SVG right here — a 10-second cast of a real
+     grade converts far better than a text block. -->
+
 ## Timestamps: there are two dialects, not one
 
 A signature without a countersignature stops validating the day
@@ -54,28 +83,14 @@ Two more limits, so nothing is oversold:
   signature lives in the attribute certificate table, located the same way for both
   widths, so the 32-bit signed path should work. It is not proven by a test.
 
-## Install
-
-```
-cargo install signalscreen-checker
-```
-
 ## CLI
 
-```
-$ signalscreen-check fixtures/selfsigned-sha256.exe
-Signing hygiene: F (20/100)
-  file: fixtures/selfsigned-sha256.exe
-  [Pass] signature: Authenticode signature is present and well-formed.
-  [Fail] timestamp: No RFC-3161 timestamp; the signature stops validating once the certificate expires.
-  [Pass] digest: Modern digest algorithm.
-  [Fail] chain: Certificate is self-signed (no issuing CA); it has no reputation.
-  [Pass] expiry: Certificate validity is healthy.
+Human-readable by default. `--json` emits the canonical output that every other
+surface (the web app, CI) consumes:
 
-$ signalscreen-check installer.exe --json
 ```
-
-JSON is the canonical output. Every other surface consumes it.
+signalscreen-check installer.exe --json
+```
 
 ## Library
 
