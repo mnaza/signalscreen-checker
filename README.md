@@ -118,14 +118,20 @@ Score starts at 100. Each failing check subtracts.
 | `timestamp` | no RFC-3161 timestamp | 40 |
 | `chain` | self-signed | 40 |
 | `digest` | SHA-1 digest algorithm | 30 |
-| `expiry` | certificate expired | 20 |
-| `expiry` | expires within 30 days | 10 (warning) |
+| `expiry` | certificate expired, and not timestamped | 20 |
+| `expiry` | expires within 30 days, and not timestamped | 10 (warning) |
 
 A 90–100 · B 80–89 · C 70–79 · D 60–69 · F below 60.
 
 Weights encode a thesis, not a standard. Missing timestamp costs as much as a
 self-signed chain. Reason: when the certificate expires, an untimestamped signature
 stops validating everywhere, retroactively, on binaries shipped years ago.
+
+A timestamped signature is exempt from the expiry penalty. Timestamping is exactly
+what keeps a signature valid past its certificate's expiry, and Authenticode accepts
+it with no warning — so taking points off would make the grade assert something false
+about whether the binary was properly signed. The expiry is still shown as a fact in
+the report; it just no longer costs points when a timestamp covers it.
 
 ## One subtlety
 

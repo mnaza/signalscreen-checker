@@ -83,19 +83,37 @@ pub fn run(f: &Facts) -> Vec<CheckResult> {
             "Certificate is self-signed (no issuing CA); it has no reputation.",
         ));
     }
+    // A timestamped signature stays valid past the signing certificate's own
+    // expiry — that is the whole point of timestamping, and Authenticode still
+    // accepts it with no warning. So certificate expiry (past or upcoming) does
+    // not lower the grade when the file is timestamped; the report still states
+    // the fact under this check so nobody is surprised later. Grade the
+    // signature that was made, not the calendar.
     let days_left = (f.not_after_unix - f.now_unix) / 86_400;
     if days_left < 0 {
-        out.push(r(
-            "expiry",
-            Status::Fail,
-            "Signing certificate has expired.",
-        ));
+        out.push(if f.has_timestamp {
+            r(
+                "expiry",
+                Status::Pass,
+                "Signing certificate has expired, but the signature is timestamped, so it stays valid.",
+            )
+        } else {
+            r("expiry", Status::Fail, "Signing certificate has expired.")
+        });
     } else if days_left < 30 {
-        out.push(r(
-            "expiry",
-            Status::Warn,
-            "Signing certificate expires within 30 days.",
-        ));
+        out.push(if f.has_timestamp {
+            r(
+                "expiry",
+                Status::Pass,
+                "Signing certificate expires within 30 days, but the signature is timestamped, so its validity is unaffected.",
+            )
+        } else {
+            r(
+                "expiry",
+                Status::Warn,
+                "Signing certificate expires within 30 days.",
+            )
+        });
     } else {
         out.push(r(
             "expiry",
@@ -146,6 +164,55 @@ mod tests {
         f.digest_algo_oid = "1.3.14.3.2.26".into();
         let d = run(&f).into_iter().find(|c| c.id == "digest").unwrap();
         assert_eq!(d.status, Status::Fail);
+    }
+
+    #[test]
+    fn expired_cert_with_timestamp_is_not_penalized() {
+        // A timestamped signature stays valid past the signing cert's expiry —
+        // that is the whole point of timestamping. So an expired cert must not
+        // fail the expiry check when the file is timestamped; the report still
+        // states the fact under the check.
+        let mut f = base(); // has_timestamp = true
+        f.not_after_unix = 1_000;
+        f.now_unix = 1_000 + 100 * 86_400; // expired ~100 days ago
+        let e = run(&f).into_iter().find(|c| c.id == "expiry").unwrap();
+        assert_eq!(e.status, Status::Pass, "detail: {}", e.detail);
+        assert!(
+            e.detail.contains("expired"),
+            "must still state the fact: {}",
+            e.detail
+        );
+        assert!(
+            e.detail.to_lowercase().contains("timestamp"),
+            "must explain why it does not count: {}",
+            e.detail
+        );
+    }
+
+    #[test]
+    fn expired_cert_without_timestamp_still_fails() {
+        let mut f = base();
+        f.has_timestamp = false;
+        f.not_after_unix = 1_000;
+        f.now_unix = 1_000 + 100 * 86_400; // expired ~100 days ago
+        let e = run(&f).into_iter().find(|c| c.id == "expiry").unwrap();
+        assert_eq!(e.status, Status::Fail);
+    }
+
+    #[test]
+    fn timestamped_but_expired_still_grades_a() {
+        // The Reddit thread's argument, end to end: an otherwise-clean file whose
+        // signing cert has expired but which carries a valid timestamp keeps its
+        // full score, because the signature is still valid.
+        let mut f = base();
+        f.not_after_unix = 1_000;
+        f.now_unix = 1_000 + 100 * 86_400; // expired ~100 days ago
+        let results = run(&f);
+        assert_eq!(
+            crate::score::score(&results),
+            100,
+            "expiry must cost nothing when the signature is timestamped"
+        );
     }
 
     #[test]

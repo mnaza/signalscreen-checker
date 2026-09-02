@@ -1,6 +1,6 @@
 [package]
 name = "signalscreen-checker"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Windows code-signing hygiene checker. Reads the Authenticode signature in a PE file and grades it A-F. Pure Rust, no Windows dependency."
 license = "MIT OR Apache-2.0"
