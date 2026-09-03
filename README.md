@@ -75,13 +75,20 @@ judgement. Reputation is separate from whether the certificate is valid. A prope
 signed release with grade A can still show "Windows protected your PC". This crate only
 says whether the signing is clean. Necessary, not sufficient.
 
-Two more limits, so nothing is oversold:
+**It recomputes the image hash, but does not verify the signature's own
+cryptography.** As of 0.3.0 `signature.valid` means a signer was resolved *and*
+the file's bytes match the digest the signature was made over — the report's
+`image_hash` field is `verified`, `mismatch`, or `unverified` (a digest algorithm,
+e.g. SHA-1, this build does not recompute). A `mismatch` — bytes altered after
+signing — is an outright F. What it does **not** yet do is verify the signer's
+`encryptedDigest` against the certificate's public key, or validate the full chain
+to a trusted root; a matching image hash proves the bytes match the signed digest,
+not that the signature is cryptographically sound end to end.
 
-- `signature.valid` means the signature parsed and a signer certificate was found. The
-  image hash is not recomputed and compared.
-- Both PE32 and PE32+ parse, but only the 64-bit path has a signed fixture. The
-  signature lives in the attribute certificate table, located the same way for both
-  widths, so the 32-bit signed path should work. It is not proven by a test.
+One more limit: both PE32 and PE32+ parse, but only the 64-bit path has a signed
+fixture. The signature lives in the attribute certificate table, located the same
+way for both widths, so the 32-bit signed path should work. It is not proven by a
+test.
 
 ## CLI
 

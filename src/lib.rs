@@ -30,10 +30,12 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                 self_signed: false,
                 not_after_unix: 0,
                 now_unix,
+                image_hash: signature::ImageHash::Unverified,
             },
             SigSummary {
                 present: false,
                 valid: false,
+                image_hash: "none",
                 digest_algo: "none".into(),
                 timestamp_present: false,
                 timestamp: None,
@@ -48,9 +50,11 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                 .transpose()?;
             let self_signed = ci.as_ref().is_some_and(|c| c.self_signed);
             let not_after_unix = ci.as_ref().map_or(0, |c| c.not_after_unix);
-            // v1: "valid" = the signature parsed and a signer was found. Full image-hash
-            // equality verification is the noted post-v1 follow-up (see plan).
-            let valid = si.leaf_cert.is_some();
+            // "valid" now means a signer was resolved AND the file's bytes match
+            // the signed digest. A mismatch (bytes altered after signing) makes the
+            // signature invalid; an unverifiable digest does not.
+            let valid =
+                si.leaf_cert.is_some() && si.image_hash != signature::ImageHash::Mismatch;
             (
                 Facts {
                     signed: true,
@@ -60,10 +64,12 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
                     self_signed,
                     not_after_unix,
                     now_unix,
+                    image_hash: si.image_hash,
                 },
                 SigSummary {
                     present: true,
                     valid,
+                    image_hash: image_hash_str(si.image_hash),
                     digest_algo: oid_name(&si.digest_algo_oid),
                     timestamp_present: si.has_timestamp,
                     timestamp: si.timestamp.as_ref().map(|t| TimestampSummary {
@@ -101,6 +107,15 @@ pub fn analyze(name: &str, data: &[u8], now_unix: i64) -> Result<Report> {
         certificate,
         checks: results,
     })
+}
+
+/// The `image_hash` field value for the report's signature summary.
+fn image_hash_str(h: signature::ImageHash) -> &'static str {
+    match h {
+        signature::ImageHash::Match => "verified",
+        signature::ImageHash::Mismatch => "mismatch",
+        signature::ImageHash::Unverified => "unverified",
+    }
 }
 
 fn oid_name(oid: &str) -> String {

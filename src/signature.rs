@@ -4,6 +4,19 @@ use authenticode::AuthenticodeSignature;
 use cms::signed_data::SignerIdentifier;
 use x509_cert::Certificate;
 
+/// Result of recomputing the file's Authenticode image hash and comparing it to
+/// the digest the signature was made over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageHash {
+    /// The recomputed hash equals the signed digest — the bytes match the signature.
+    Match,
+    /// The recomputed hash differs — the file was altered after it was signed.
+    Mismatch,
+    /// Could not recompute (digest algorithm not supported here, or the PE
+    /// offsets could not be resolved). No claim either way — not a mismatch.
+    Unverified,
+}
+
 /// Owned summary of the signature (no borrows from the PE bytes).
 #[derive(Debug, Clone)]
 pub struct SignatureInfo {
@@ -20,6 +33,10 @@ pub struct SignatureInfo {
     /// The signer (leaf) certificate, selected by SignerInfo.sid — NOT by position
     /// in the chain bundle. `None` if it couldn't be matched (e.g. SubjectKeyId sid).
     pub leaf_cert: Option<Certificate>,
+    /// Whether the file's bytes match the digest the signature was made over.
+    /// Set by `pe::extract` (which holds the PE); `from_authenticode` defaults it
+    /// to `Unverified` because it only sees the signature, not the file.
+    pub image_hash: ImageHash,
 }
 
 // Timestamp markers found in the signer's unsigned attributes.
@@ -53,5 +70,7 @@ pub fn from_authenticode(sig: &AuthenticodeSignature) -> SignatureInfo {
         has_timestamp,
         timestamp: timestamp::from_unsigned_attrs(si.unsigned_attrs.as_ref()),
         leaf_cert,
+        // Filled in by `pe::extract`, which has the PE bytes to hash.
+        image_hash: ImageHash::Unverified,
     }
 }

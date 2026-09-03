@@ -21,7 +21,13 @@ pub struct FileInfo {
 #[derive(Debug, Serialize)]
 pub struct SigSummary {
     pub present: bool,
+    /// `true` when a signer was resolved and the file's bytes match the signed
+    /// digest (i.e. `image_hash` is not `mismatch`).
     pub valid: bool,
+    /// Result of recomputing the Authenticode image hash: `verified` (bytes match
+    /// the signed digest), `mismatch` (altered after signing), `unverified` (digest
+    /// algorithm not recomputed here), or `none` (unsigned).
+    pub image_hash: &'static str,
     pub digest_algo: String,
     pub timestamp_present: bool,
     /// Present only when the token parsed. `timestamp_present`

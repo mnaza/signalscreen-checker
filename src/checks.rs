@@ -25,6 +25,8 @@ pub struct Facts {
     pub self_signed: bool,
     pub not_after_unix: i64,
     pub now_unix: i64,
+    /// Whether the file's bytes match the digest the signature was made over.
+    pub image_hash: crate::signature::ImageHash,
 }
 
 const OID_SHA1: &str = "1.3.14.3.2.26";
@@ -45,18 +47,32 @@ pub fn run(f: &Facts) -> Vec<CheckResult> {
         ));
         return out; // nothing else is meaningful on an unsigned file
     }
-    out.push(if f.signature_valid {
-        r(
-            "signature",
-            Status::Pass,
-            "Authenticode signature is present and well-formed.",
-        )
-    } else {
-        r(
+    // The strongest signal is whether the file's bytes still match the digest the
+    // signature was made over. A mismatch means the file was altered after signing
+    // — the signature is invalid, an outright F. When the hash could not be
+    // recomputed (unsupported digest, e.g. SHA-1) the check states that honestly
+    // rather than failing a signature that may be perfectly good.
+    out.push(match f.image_hash {
+        crate::signature::ImageHash::Mismatch => r(
             "signature",
             Status::Fail,
-            "Signature present but does not verify against the file.",
-        )
+            "Signature is present but does not match the file — the bytes were altered after it was signed.",
+        ),
+        _ if !f.signature_valid => r(
+            "signature",
+            Status::Fail,
+            "Signature present but the signer certificate could not be resolved from the bundle.",
+        ),
+        crate::signature::ImageHash::Match => r(
+            "signature",
+            Status::Pass,
+            "Authenticode signature is present and the file matches its signed hash.",
+        ),
+        crate::signature::ImageHash::Unverified => r(
+            "signature",
+            Status::Pass,
+            "Authenticode signature is present and well-formed; image hash not verified (unsupported digest).",
+        ),
     });
     out.push(if f.has_timestamp {
         r("timestamp", Status::Pass, "RFC-3161 timestamp present.")
@@ -137,7 +153,48 @@ mod tests {
             self_signed: false,
             not_after_unix: 10_000_000_000,
             now_unix: 0,
+            image_hash: crate::signature::ImageHash::Match,
         }
+    }
+
+    fn sig_check(f: &Facts) -> CheckResult {
+        run(f).into_iter().find(|c| c.id == "signature").unwrap()
+    }
+
+    #[test]
+    fn image_hash_mismatch_fails_the_signature() {
+        // Altered bytes: the signature no longer matches the file — an outright F.
+        let mut f = base();
+        f.image_hash = crate::signature::ImageHash::Mismatch;
+        f.signature_valid = false; // lib sets this when the hash mismatches
+        let c = sig_check(&f);
+        assert_eq!(c.status, Status::Fail);
+        assert!(c.detail.contains("altered"), "detail: {}", c.detail);
+    }
+
+    #[test]
+    fn image_hash_match_passes_and_says_so() {
+        let c = sig_check(&base()); // base has Match
+        assert_eq!(c.status, Status::Pass);
+        assert!(
+            c.detail.contains("matches its signed hash"),
+            "detail: {}",
+            c.detail
+        );
+    }
+
+    #[test]
+    fn image_hash_unverified_passes_with_an_honest_note() {
+        // A digest we can't recompute (e.g. SHA-1) is not a mismatch — say so.
+        let mut f = base();
+        f.image_hash = crate::signature::ImageHash::Unverified;
+        let c = sig_check(&f);
+        assert_eq!(c.status, Status::Pass);
+        assert!(
+            c.detail.to_lowercase().contains("not verified"),
+            "detail: {}",
+            c.detail
+        );
     }
 
     #[test]

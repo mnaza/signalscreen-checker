@@ -1,8 +1,43 @@
 //! PE entry point: parse the file and extract the signer's signature facts.
-use crate::signature::{self, SignatureInfo};
+use crate::signature::{self, ImageHash, SignatureInfo};
 use anyhow::Result;
-use authenticode::{AttributeCertificateIterator, PeTrait};
+use authenticode::{AttributeCertificateIterator, AuthenticodeSignature, PeTrait};
 use object::read::pe::{PeFile32, PeFile64};
+use sha2::digest::Update;
+use sha2::{Digest, Sha256, Sha384, Sha512};
+
+// Digest algorithm OIDs whose Authenticode image hash we can recompute.
+const OID_SHA256: &str = "2.16.840.1.101.3.4.2.1";
+const OID_SHA384: &str = "2.16.840.1.101.3.4.2.2";
+const OID_SHA512: &str = "2.16.840.1.101.3.4.2.3";
+
+/// Recompute the file's Authenticode image hash with the signature's own digest
+/// algorithm and compare it to the digest embedded in the signature. A mismatch
+/// means the bytes were altered after signing; an unsupported algorithm (e.g.
+/// SHA-1) or an offset error yields `Unverified` — a fact stated without a false
+/// accusation, never a mismatch.
+fn image_hash(pe: &dyn PeTrait, sig: &AuthenticodeSignature) -> ImageHash {
+    let oid = sig.signer_info().digest_alg.oid.to_string();
+    let computed: Option<Vec<u8>> = match oid.as_str() {
+        OID_SHA256 => hash_pe::<Sha256>(pe),
+        OID_SHA384 => hash_pe::<Sha384>(pe),
+        OID_SHA512 => hash_pe::<Sha512>(pe),
+        _ => return ImageHash::Unverified,
+    };
+    match computed {
+        Some(bytes) if bytes.as_slice() == sig.digest() => ImageHash::Match,
+        Some(_) => ImageHash::Mismatch,
+        None => ImageHash::Unverified, // PeOffsetError: couldn't resolve the regions
+    }
+}
+
+/// Run the Authenticode digest over the PE with hasher `D`, returning the hash
+/// bytes, or `None` if the PE offsets couldn't be resolved.
+fn hash_pe<D: Digest + Update>(pe: &dyn PeTrait) -> Option<Vec<u8>> {
+    let mut hasher = D::new();
+    authenticode::authenticode_digest(pe, &mut hasher).ok()?;
+    Some(hasher.finalize().to_vec())
+}
 
 /// Parse PE bytes and return the signer's `SignatureInfo`, or `None` if the file
 /// carries no embedded Authenticode signature. Errors only if the bytes are not a PE.
@@ -27,7 +62,9 @@ pub fn extract(data: &[u8]) -> Result<Option<SignatureInfo>> {
             let sig = cert
                 .get_authenticode_signature()
                 .map_err(|e| anyhow::anyhow!("authenticode signature: {e:?}"))?;
-            Ok(Some(signature::from_authenticode(&sig)))
+            let mut info = signature::from_authenticode(&sig);
+            info.image_hash = image_hash(pe.as_ref(), &sig);
+            Ok(Some(info))
         }
         None => Ok(None),
     }
@@ -63,5 +100,25 @@ mod tests {
         assert_eq!(info.digest_algo_oid, "2.16.840.1.101.3.4.2.1"); // SHA-256
         assert!(!info.has_timestamp); // signed without a timestamp
         assert!(info.leaf_cert.is_some());
+    }
+
+    #[test]
+    fn signed_fixture_image_hash_matches() {
+        // The fixture is correctly signed, so its recomputed Authenticode hash
+        // must equal the digest embedded in the signature.
+        let data = std::fs::read("fixtures/selfsigned-sha256.exe").unwrap();
+        let info = extract(&data).unwrap().expect("should be signed");
+        assert_eq!(info.image_hash, ImageHash::Match);
+    }
+
+    #[test]
+    fn tampered_fixture_image_hash_mismatches() {
+        // Flip a byte in the DOS header (offset 2 = e_cblp): the PE loader ignores
+        // it so the file still parses, but it is inside the Authenticode-hashed
+        // region, so the recomputed hash no longer matches the signed digest.
+        let mut data = std::fs::read("fixtures/selfsigned-sha256.exe").unwrap();
+        data[2] ^= 0xff;
+        let info = extract(&data).unwrap().expect("still parses as signed");
+        assert_eq!(info.image_hash, ImageHash::Mismatch);
     }
 }
