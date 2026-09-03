@@ -25,6 +25,7 @@ cms = "0.2"
 x509-cert = "0.2"
 der = "0.7"
 const-oid = "0.9"
+sha1 = "0.10"
 sha2 = "0.10"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }

@@ -78,9 +78,10 @@ says whether the signing is clean. Necessary, not sufficient.
 **It recomputes the image hash, but does not verify the signature's own
 cryptography.** As of 0.3.0 `signature.valid` means a signer was resolved *and*
 the file's bytes match the digest the signature was made over — the report's
-`image_hash` field is `verified`, `mismatch`, or `unverified` (a digest algorithm,
-e.g. SHA-1, this build does not recompute). A `mismatch` — bytes altered after
-signing — is an outright F. What it does **not** yet do is verify the signer's
+`image_hash` field is `verified`, `mismatch`, or `unverified` (a digest length the
+build doesn't recognise, or PE offsets it couldn't resolve; SHA-1/256/384/512 are
+all recomputed). A `mismatch` — bytes altered after signing — is an outright F.
+What it does **not** yet do is verify the signer's
 `encryptedDigest` against the certificate's public key, or validate the full chain
 to a trusted root; a matching image hash proves the bytes match the signed digest,
 not that the signature is cryptographically sound end to end.

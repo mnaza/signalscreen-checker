@@ -3,29 +3,32 @@ use crate::signature::{self, ImageHash, SignatureInfo};
 use anyhow::Result;
 use authenticode::{AttributeCertificateIterator, AuthenticodeSignature, PeTrait};
 use object::read::pe::{PeFile32, PeFile64};
+use sha1::Sha1;
 use sha2::digest::Update;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
-// Digest algorithm OIDs whose Authenticode image hash we can recompute.
-const OID_SHA256: &str = "2.16.840.1.101.3.4.2.1";
-const OID_SHA384: &str = "2.16.840.1.101.3.4.2.2";
-const OID_SHA512: &str = "2.16.840.1.101.3.4.2.3";
-
-/// Recompute the file's Authenticode image hash with the signature's own digest
-/// algorithm and compare it to the digest embedded in the signature. A mismatch
-/// means the bytes were altered after signing; an unsupported algorithm (e.g.
-/// SHA-1) or an offset error yields `Unverified` — a fact stated without a false
-/// accusation, never a mismatch.
+/// Recompute the file's Authenticode image hash and compare it to the digest
+/// embedded in the signature. A mismatch means the bytes were altered after
+/// signing; a digest whose length we don't recognise, or an offset error, yields
+/// `Unverified` — a fact stated without a false accusation, never a mismatch.
+///
+/// The hasher is chosen by the length of the embedded digest, not by an OID: that
+/// length identifies the algorithm the image digest was actually computed with
+/// (SHA-1/256/384/512 have distinct 20/32/48/64-byte outputs). Selecting by
+/// `signer_info().digest_alg` instead would hash with the wrong algorithm — and
+/// report a false mismatch — for a file whose SignerInfo digest differs from the
+/// SpcIndirectDataContent digest, which the signature format does not forbid.
 fn image_hash(pe: &dyn PeTrait, sig: &AuthenticodeSignature) -> ImageHash {
-    let oid = sig.signer_info().digest_alg.oid.to_string();
-    let computed: Option<Vec<u8>> = match oid.as_str() {
-        OID_SHA256 => hash_pe::<Sha256>(pe),
-        OID_SHA384 => hash_pe::<Sha384>(pe),
-        OID_SHA512 => hash_pe::<Sha512>(pe),
+    let expected = sig.digest();
+    let computed: Option<Vec<u8>> = match expected.len() {
+        20 => hash_pe::<Sha1>(pe),
+        32 => hash_pe::<Sha256>(pe),
+        48 => hash_pe::<Sha384>(pe),
+        64 => hash_pe::<Sha512>(pe),
         _ => return ImageHash::Unverified,
     };
     match computed {
-        Some(bytes) if bytes.as_slice() == sig.digest() => ImageHash::Match,
+        Some(bytes) if bytes.as_slice() == expected => ImageHash::Match,
         Some(_) => ImageHash::Mismatch,
         None => ImageHash::Unverified, // PeOffsetError: couldn't resolve the regions
     }
