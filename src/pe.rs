@@ -1,7 +1,10 @@
 //! PE entry point: parse the file and extract the signer's signature facts.
 use crate::signature::{self, ImageHash, SignatureInfo};
 use anyhow::Result;
-use authenticode::{AttributeCertificateIterator, AuthenticodeSignature, PeTrait};
+use authenticode::{
+    AttributeCertificateAuthenticodeError, AttributeCertificateIterator, AuthenticodeSignature,
+    PeTrait,
+};
 use object::read::pe::{PeFile32, PeFile64};
 use sha1::Sha1;
 use sha2::digest::Update;
@@ -42,10 +45,33 @@ fn hash_pe<D: Digest + Update>(pe: &dyn PeTrait) -> Option<Vec<u8>> {
     Some(hasher.finalize().to_vec())
 }
 
+/// Parse a PKCS#7 Authenticode blob. If strict DER refuses it, retry once with
+/// repeated certificates dropped (see `der_repair`); otherwise keep the error.
+/// The repaired bytes, when that repair was needed, come back with it: they are
+/// what the signature was parsed from.
+pub(crate) fn authenticode_signature(
+    der: &[u8],
+) -> Result<(AuthenticodeSignature, Option<Vec<u8>>), authenticode::AuthenticodeSignatureParseError>
+{
+    match AuthenticodeSignature::from_bytes(der) {
+        Ok(sig) => Ok((sig, None)),
+        Err(e) => crate::der_repair::dedupe_certificates(der)
+            .and_then(|fixed| {
+                let sig = AuthenticodeSignature::from_bytes(&fixed).ok()?;
+                Some((sig, Some(fixed)))
+            })
+            .ok_or(e),
+    }
+}
+
 /// Parse PE bytes and return the signer's `SignatureInfo`, or `None` if the file
 /// carries no embedded Authenticode signature. Errors only if the bytes are not a PE.
 pub fn extract(data: &[u8]) -> Result<Option<SignatureInfo>> {
-    // `AttributeCertificateIterator` takes `&dyn PeTrait`, so width only matters here.
+    // PE32+ and PE32 differ in the optional header, and the two `object` readers are
+    // distinct types — but `authenticode` takes a trait object, so parsing is the only
+    // place the width matters. Try 64-bit, fall back to 32-bit; a file that is neither
+    // is genuinely not a PE. Handling only PeFile64 used to tell anyone with a 32-bit
+    // installer that their executable was not an executable.
     let pe: Box<dyn PeTrait + '_> = match PeFile64::parse(data) {
         Ok(pe) => Box::new(pe),
         Err(e) => match PeFile32::parse(data) {
@@ -62,11 +88,22 @@ pub fn extract(data: &[u8]) -> Result<Option<SignatureInfo>> {
     match iter.next() {
         Some(cert) => {
             let cert = cert.map_err(|e| anyhow::anyhow!("attribute certificate: {e:?}"))?;
-            let sig = cert
-                .get_authenticode_signature()
-                .map_err(|e| anyhow::anyhow!("authenticode signature: {e:?}"))?;
-            let mut info = signature::from_authenticode(&sig);
+            // The revision/type checks stay with the crate; only a SignedData it
+            // could not decode gets the repair retry.
+            let (sig, repaired) = match cert.get_authenticode_signature() {
+                Ok(sig) => (sig, None),
+                Err(AttributeCertificateAuthenticodeError::InvalidSignature(e)) => {
+                    authenticode_signature(cert.data).map_err(|_| {
+                        anyhow::anyhow!("authenticode signature: InvalidSignature({e:?})")
+                    })?
+                }
+                Err(e) => return Err(anyhow::anyhow!("authenticode signature: {e:?}")),
+            };
+            // The bytes `sig` came from: the repaired ones when the repair ran.
+            let raw = repaired.as_deref().unwrap_or(cert.data);
+            let mut info = signature::from_authenticode(&sig, raw);
             info.image_hash = image_hash(pe.as_ref(), &sig);
+            info.repeated_certificate = repaired.is_some();
             Ok(Some(info))
         }
         None => Ok(None),
@@ -85,14 +122,42 @@ mod tests {
 
     #[test]
     fn pe32_is_parsed_not_rejected() {
-        // PE32 must parse, not error out as "not a PE".
+        // A 32-bit PE is a PE. Before PE32 support this returned Err("not a PE"),
+        // which told a user with a real signed 32-bit installer that their file
+        // was not an executable.
         let data = std::fs::read("fixtures/unsigned-pe32.exe").unwrap();
         assert!(extract(&data).unwrap().is_none());
     }
 
     #[test]
+    fn a_duplicated_certificate_in_the_signature_still_parses() {
+        // Lifted from LocalSend 1.18.2 (Azure Trusted Signing): the leaf is in
+        // the certificates SET twice. Windows accepts it; strict DER rejects a
+        // SET OF with equal elements, which used to lose the whole report.
+        let der = std::fs::read("fixtures/trusted-signing-dupcert.p7").unwrap();
+        let (sig, repaired) = authenticode_signature(&der).expect("Windows accepts it, so must we");
+        assert!(repaired.is_some(), "the report says so");
+        assert_eq!(
+            sig.certificates().count(),
+            4,
+            "only the duplicate is dropped"
+        );
+        let info = signature::from_authenticode(&sig, repaired.as_deref().unwrap());
+        // Its RFC 3161 token still verifies, checked over the repaired blob.
+        assert!(info.timestamp.as_ref().is_some_and(|t| t.verified));
+        let leaf = info
+            .leaf_cert
+            .expect("the signer is still found by issuer and serial");
+        assert!(leaf
+            .tbs_certificate
+            .subject
+            .to_string()
+            .contains("Tien Do Nam"));
+    }
+
+    #[test]
     fn garbage_is_still_rejected() {
-        // The fallback must not swallow genuine non-PE input.
+        // The PE32 fallback must not turn "not a PE" into a silent None.
         assert!(extract(b"not an executable at all").is_err());
     }
 
@@ -107,11 +172,54 @@ mod tests {
 
     #[test]
     fn signed_fixture_image_hash_matches() {
-        // The fixture is correctly signed, so its recomputed Authenticode hash
-        // must equal the digest embedded in the signature.
         let data = std::fs::read("fixtures/selfsigned-sha256.exe").unwrap();
         let info = extract(&data).unwrap().expect("should be signed");
         assert_eq!(info.image_hash, ImageHash::Match);
+    }
+
+    /// The transplant: change the file, then write its new hash into
+    /// SpcIndirectData. The image hash now matches, but the signer never
+    /// signed that SpcIndirectData, so the signature is an outright F.
+    #[test]
+    fn a_rewritten_spc_digest_is_caught_by_the_signer_check() {
+        let mut data = std::fs::read("fixtures/selfsigned-sha256.exe").unwrap();
+        let old = hash_pe::<Sha256>(&PeFile64::parse(data.as_slice()).unwrap()).unwrap();
+        data[2] ^= 0xff;
+        let new = hash_pe::<Sha256>(&PeFile64::parse(data.as_slice()).unwrap()).unwrap();
+        let at = data.windows(32).position(|w| w == old.as_slice()).unwrap();
+        data[at..at + 32].copy_from_slice(&new);
+
+        let info = extract(&data).unwrap().unwrap();
+        assert_eq!(info.image_hash, ImageHash::Match);
+        assert_eq!(info.outer_sig, signature::OuterSig::Invalid);
+        let r = crate::analyze("transplant.exe", &data, 0).unwrap();
+        assert_eq!(r.grade, 'F');
+        assert!(!r.signature.valid);
+        assert_eq!(r.signature.signer_signature, "invalid");
+        let c = r.checks.iter().find(|c| c.id == "signature").unwrap();
+        assert_eq!(c.status, crate::checks::Status::Fail);
+    }
+
+    /// The algorithm fields are unsigned: rewriting signatureAlgorithm to
+    /// something we do not check must land on Warn through `analyze`, not Pass.
+    #[test]
+    fn a_rewritten_signature_algorithm_warns_through_analyze() {
+        let mut data = std::fs::read("fixtures/selfsigned-sha256.exe").unwrap();
+        // The last PKCS#1 OID in the file is the SignerInfo's
+        // signatureAlgorithm (no timestamp follows it in this fixture).
+        let pkcs1 = [0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+        let p = (0..data.len() - pkcs1.len())
+            .rev()
+            .find(|&i| data[i..].starts_with(&pkcs1))
+            .unwrap();
+        data[p + pkcs1.len()] = 0x0a; // RSASSA-PSS
+        let r = crate::analyze("rewritten.exe", &data, 0).unwrap();
+        assert_eq!(r.signature.image_hash, "verified");
+        assert_eq!(r.signature.signer_signature, "unverified");
+        assert!(r.signature.valid);
+        let c = r.checks.iter().find(|c| c.id == "signature").unwrap();
+        assert_eq!(c.status, crate::checks::Status::Warn, "{}", c.detail);
+        assert!(c.detail.contains("1.2.840.113549.1.1.10"), "{}", c.detail);
     }
 
     #[test]

@@ -5,9 +5,14 @@ use crate::checks::{CheckResult, Status};
 fn penalty(id: &str, status: &Status) -> u32 {
     match (id, status) {
         ("signature", Status::Fail) => 100, // unsigned/invalid => F outright
+        ("signature", Status::Warn) => 40,  // could not be verified => D at best
+        ("publisher", Status::Fail) => 100, // signed as someone else => F outright
         ("timestamp", Status::Fail) => 40,
         ("digest", Status::Fail) => 30,
         ("chain", Status::Fail) => 40,
+        ("chain", Status::Warn) => 40, // could not be confirmed => D at best
+        ("revocation", Status::Fail) => 100, // revoked and signed after => F outright
+        ("revocation", Status::Warn) => 10,
         ("expiry", Status::Fail) => 20,
         ("expiry", Status::Warn) => 10,
         _ => 0,
@@ -71,5 +76,36 @@ mod tests {
         ];
         assert_eq!(score(&r), 60); // 100 - 40
         assert_eq!(grade(60), 'D');
+    }
+
+    #[test]
+    fn impersonating_another_publisher_is_an_f() {
+        let r = vec![
+            c("signature", Status::Pass),
+            c("timestamp", Status::Pass),
+            c("digest", Status::Pass),
+            c("publisher", Status::Fail),
+            c("expiry", Status::Pass),
+        ];
+        assert_eq!(grade(score(&r)), 'F');
+    }
+
+    #[test]
+    fn revocation_fail_is_grade_f() {
+        let r = vec![
+            c("signature", Status::Pass),
+            c("timestamp", Status::Pass),
+            c("digest", Status::Pass),
+            c("revocation", Status::Fail),
+            c("expiry", Status::Pass),
+        ];
+        assert_eq!(score(&r), 0);
+        assert_eq!(grade(score(&r)), 'F');
+    }
+
+    #[test]
+    fn revocation_warn_costs_10() {
+        let r = vec![c("signature", Status::Pass), c("revocation", Status::Warn)];
+        assert_eq!(score(&r), 90);
     }
 }

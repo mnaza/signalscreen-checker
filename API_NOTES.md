@@ -1,8 +1,6 @@
-# authenticode 0.4.3 — the API this crate depends on
+# authenticode 0.4.3 — pinned API (Task 1 spike)
 
-Verified against a real signed installer and the unsigned fixture in `fixtures/`.
-This corner of the crate is thinly documented and easy to get subtly wrong. See the
-`SignerInfo.sid` note in the README.
+Verified live against a real signed installer (`ce-cli-2024.3.26-win64.exe`) and our `unsigned.exe`.
 
 ## Parsing flow
 ```rust

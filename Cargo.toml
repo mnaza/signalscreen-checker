@@ -1,6 +1,6 @@
 [package]
 name = "signalscreen-checker"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Windows code-signing hygiene checker. Reads the Authenticode signature in a PE file and grades it A-F. Pure Rust, no Windows dependency."
 license = "MIT OR Apache-2.0"
@@ -19,15 +19,21 @@ name = "signalscreen-check"
 path = "src/main.rs"
 
 [dependencies]
-authenticode = { version = "0.4", features = ["object"] }
-object = "0.36"
+authenticode = { version = "0.6", features = ["object"] }
+object = { version = "0.39", default-features = false, features = ["read_core", "pe", "std"] }   # PE only: no compression (ruzstd, RUSTSEC-2026-0344)
 cms = "0.2"
 x509-cert = "0.2"
 der = "0.7"
 const-oid = "0.9"
 sha1 = "0.10"
 sha2 = "0.10"
+rsa = { version = "0.10", features = ["pkcs1v15", "sha1"] }
+sha1-rsa = { package = "sha1", version = "0.11", features = ["oid"] }   # the digest generation rsa 0.10 takes
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+md-5 = "0.10"
 hex = "0.4"
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }

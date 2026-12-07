@@ -25,10 +25,11 @@ signalscreen-check yourapp.exe --json   # canonical JSON
 $ signalscreen-check fixtures/selfsigned-sha256.exe
 Signing hygiene: F (20/100)
   file: fixtures/selfsigned-sha256.exe
-  [Pass] signature: Authenticode signature is present and well-formed.
+  [Pass] signature: Authenticode signature is present and the file matches its signed hash.
   [Fail] timestamp: No RFC-3161 timestamp; the signature stops validating once the certificate expires.
   [Pass] digest: Modern digest algorithm.
   [Fail] chain: Certificate is self-signed (no issuing CA); it has no reputation.
+  [Pass] revocation: Revocation could not be checked (no CRL distribution point).
   [Pass] expiry: Certificate validity is healthy.
 ```
 
@@ -75,16 +76,25 @@ judgement. Reputation is separate from whether the certificate is valid. A prope
 signed release with grade A can still show "Windows protected your PC". This crate only
 says whether the signing is clean. Necessary, not sufficient.
 
-**It recomputes the image hash, but does not verify the signature's own
-cryptography.** As of 0.3.0 `signature.valid` means a signer was resolved *and*
-the file's bytes match the digest the signature was made over — the report's
-`image_hash` field is `verified`, `mismatch`, or `unverified` (a digest length the
-build doesn't recognise, or PE offsets it couldn't resolve; SHA-1/256/384/512 are
-all recomputed). A `mismatch` — bytes altered after signing — is an outright F.
-What it does **not** yet do is verify the signer's
-`encryptedDigest` against the certificate's public key, or validate the full chain
-to a trusted root; a matching image hash proves the bytes match the signed digest,
-not that the signature is cryptographically sound end to end.
+**What it checks, as of 0.4.0:**
+
+- **Image hash.** The file's bytes are hashed again (SHA-1/256/384/512) and
+  compared with the digest the signature covers. A `mismatch` is an F.
+- **The signature itself.** The signer's signature over the signed data is
+  verified with the certificate's public key (RSA and ECDSA P-256/P-384), and
+  the signer must have signed this file's `SpcIndirectData`.
+- **Chain.** The signer certificate must chain to a Windows code-signing root
+  shipped in `roots/`. Certificates on Microsoft's disallowed list are
+  untrusted, and the list's own signature is checked.
+- **Timestamps.** RFC 3161 tokens and legacy countersignatures are verified
+  against pinned timestamping roots. A timestamp counts only if it verifies and
+  the image hash matches.
+- **Revocation.** The signer certificate is checked against its CRL, graded by
+  the signing time. The library does no I/O: pass CRLs through
+  `analyze_with` and a `revocation::CrlSource`. The CLI uses `analyze`, which
+  supplies none, so from the command line revocation shows as not checked.
+- **Publisher.** A file whose version resource names a well-known publisher it
+  is not signed by is an F.
 
 One more limit: both PE32 and PE32+ parse, but only the 64-bit path has a signed
 fixture. The signature lives in the attribute certificate table, located the same
@@ -122,10 +132,15 @@ Score starts at 100. Each failing check subtracts.
 
 | Check | Condition | Penalty |
 |---|---|---|
-| `signature` | no Authenticode signature | 100 (grade F outright) |
-| `timestamp` | no RFC-3161 timestamp | 40 |
-| `chain` | self-signed | 40 |
+| `signature` | unsigned, or the signature or image hash does not verify | 100 (grade F outright) |
+| `signature` | could not be verified | 40 (warning) |
+| `publisher` | names a publisher it is not signed by | 100 (grade F outright) |
+| `timestamp` | no verified timestamp | 40 |
+| `chain` | self-signed, or no chain to a Windows code-signing root | 40 |
+| `chain` | could not be confirmed | 40 (warning) |
 | `digest` | SHA-1 digest algorithm | 30 |
+| `revocation` | revoked, and signed after the revocation | 100 (grade F outright) |
+| `revocation` | revoked, but a verified timestamp predates it | 10 (warning) |
 | `expiry` | certificate expired, and not timestamped | 20 |
 | `expiry` | expires within 30 days, and not timestamped | 10 (warning) |
 
@@ -151,7 +166,7 @@ order. First entry is very often a CA. Naive code grades it and looks like it wo
 CA certificate is not self-signed the way the leaf would be, and its expiry is years
 away.
 
-`API_NOTES.md` records the parts of the `authenticode` 0.4 API this depends on, verified
+`API_NOTES.md` records the parts of the `authenticode` crate API this depends on, verified
 against real signed binaries.
 
 ## Tests
@@ -160,9 +175,12 @@ against real signed binaries.
 cargo test
 ```
 
-15 tests. Fixtures are self-contained. `unsigned.exe` and `unsigned-pe32.exe` are
-compiled do-nothing PEs, 64- and 32-bit. `selfsigned-sha256.exe` is the 64-bit one signed
-with a throwaway test CA. No third-party binary is committed.
+Over 200 tests. Most fixtures are generated: do-nothing PEs, a throwaway test CA
+with leaves and CRLs, forged chains. A few are real and public, each with its
+source in `fixtures/README.md`: an unmodified `zlib1.dll` (version resource),
+the signature block of a public LocalSend release (a certificate repeated in
+the bundle), timestamp tokens from public TSAs, and the SUNBURST signing
+certificate from Microsoft's disallowed list.
 
 ## Licence
 
